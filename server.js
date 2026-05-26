@@ -8,23 +8,18 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-
-// Enable CORS for all origins
 app.use(cors());
 app.use(express.json());
 
-// Base API-Football URL
 const BASE_URL = "https://v3.football.api-sports.io";
 
-// Helper function to fetch from API-Football
+// Helper to fetch from API-Football
 async function fetchFromAPI(endpoint, params = "") {
   const url = `${BASE_URL}${endpoint}${params}`;
   try {
     const res = await fetch(url, {
       method: "GET",
-      headers: {
-        "x-apisports-key": process.env.API_KEY,
-      },
+      headers: { "x-apisports-key": process.env.API_KEY }
     });
     const data = await res.json();
     return data;
@@ -39,36 +34,54 @@ app.get("/", (req, res) => {
   res.send("Backend is working successfully!");
 });
 
-// Get live matches
+// Get live matches worldwide
 app.get("/api/live", async (req, res) => {
   const data = await fetchFromAPI("/fixtures?live=all");
-  res.json(data);
+  const liveMatches = data.response || [];
+  res.json({ response: liveMatches });
 });
 
-// Get fixtures by query parameters
-// Example: /api/fixtures?league=39&season=2023
-app.get("/api/fixtures", async (req, res) => {
-  const { league, season, team } = req.query;
-  let params = "?";
-  if (league) params += `league=${league}&`;
-  if (season) params += `season=${season}&`;
-  if (team) params += `team=${team}&`;
+// Get today’s matches worldwide if no live matches
+app.get("/api/today", async (req, res) => {
+  const today = new Date().toISOString().split("T")[0];
 
-  const data = await fetchFromAPI("/fixtures" + params);
-  res.json(data);
+  // You can extend this array with more leagues if your plan supports it
+  const popularLeagues = [39, 140, 135, 78, 61]; // Premier League, La Liga, Serie A, Bundesliga, Ligue 1
+  let allMatches = [];
+
+  for (const league of popularLeagues) {
+    const data = await fetchFromAPI(`/fixtures?league=${league}&season=2023&date=${today}`);
+    if (data.response) {
+      allMatches = allMatches.concat(data.response);
+    }
+  }
+
+  res.json({ response: allMatches });
 });
 
-// Get odds for a fixture
-// Example: /api/odds?fixture=86782
-app.get("/api/odds", async (req, res) => {
-  const { fixture } = req.query;
-  if (!fixture) return res.json({ error: "fixture query parameter is required" });
+// Combined endpoint for frontend convenience
+app.get("/api/matches", async (req, res) => {
+  // 1️⃣ Try live matches first
+  const liveData = await fetchFromAPI("/fixtures?live=all");
+  let matches = liveData.response || [];
 
-  const data = await fetchFromAPI(`/odds?fixture=${fixture}`);
-  res.json(data);
+  // 2️⃣ If no live matches, fetch today’s matches
+  if (matches.length === 0) {
+    const today = new Date().toISOString().split("T")[0];
+    const popularLeagues = [39, 140, 135, 78, 61];
+    let todayMatches = [];
+
+    for (const league of popularLeagues) {
+      const data = await fetchFromAPI(`/fixtures?league=${league}&season=2023&date=${today}`);
+      if (data.response) todayMatches = todayMatches.concat(data.response);
+    }
+
+    matches = todayMatches;
+  }
+
+  res.json({ response: matches });
 });
 
-// Start server
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
